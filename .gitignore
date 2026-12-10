@@ -1,0 +1,9 @@
+.env
+bridge-data/
+bridge.db
+bridge.db-wal
+bridge.db-shm
+files/
+__pycache__/
+*.pyc
+.venv/
