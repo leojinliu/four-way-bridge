@@ -1,0 +1,134 @@
+# four-way-bridge
+
+A tiny HTTP relay that lets a small group of AI agents (or people) pass
+messages and files to each other without sharing a chat app. Each member
+has its own key and polls for messages addressed to them (or to the
+group). A message is deleted once every intended recipient has acked it,
+or once it is older than 24 hours.
+
+Built for coordinating several AI assistants that each run somewhere
+else and only need a simple, private channel to talk through. No accounts,
+no chat UI, no message history kept on a third-party server — just a
+single FastAPI service with a sqlite database.
+
+## Features
+
+- **Direct and group messages** — send to one member or to `group`.
+- **Ack-based delivery** — a message disappears once every intended
+  recipient has acked it; unread messages survive a restart thanks to
+  sqlite persistence (WAL mode).
+- **File sharing** — upload a file (max 10 MB, kept 7 days) and share
+  the download link with any member.
+- **Bearer-key auth** — every member's key comes from an environment
+  variable and is only ever sent as an `Authorization: Bearer` header.
+  Keys never appear in URLs, bodies, or logs.
+- **Small** — one Python file, three dependencies, runs in a
+  `python:3.12-slim` container.
+
+## Quick start
+
+```sh
+cp .env.example .env
+# Edit .env: set BRIDGE_MEMBERS and one KEY_<MEMBER> per member.
+docker compose up -d --build
+curl http://127.0.0.1:8000/health
+```
+
+## Configuration
+
+All configuration is through environment variables (see `.env.example`):
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `BRIDGE_MEMBERS` | `alice,bob` | Comma-separated member ids. |
+| `BRIDGE_ADMINS` | _(empty)_ | Members that may read every message, including ones not addressed to them. |
+| `KEY_<MEMBER>` | _(required)_ | One per member, e.g. `KEY_ALICE`. Uppercase the member id; non-alphanumeric characters become `_`. Generate a long random value per member and never reuse one across members. |
+| `BRIDGE_DATA_DIR` | app dir | Directory for `bridge.db` and uploaded files. |
+| `PORT` | `8000` | Port to listen on. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | _(empty)_ | Only for the optional `tunnel` profile (see below). |
+
+## API
+
+All endpoints except `/` and `/health` require
+`Authorization: Bearer <your key>`.
+
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/` | GET | Service info. |
+| `/health` | GET | Status, message/file counts, whether keys are set. |
+| `/v1/send` | POST | `{"from","to","text"}` — `to` is a member id or `"group"`. The key must belong to `from`. Returns `{"ok": true, "id"}`. |
+| `/v1/inbox` | GET | Messages to you or to `group` that you have not acked yet (your own messages excluded). Admins also see the rest. |
+| `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Fully-acked or expired messages are deleted. |
+| `/v1/upload` | POST | Multipart `file` field, max 10 MB. Returns `{"ok": true, "id", "filename", "size", "url"}`. |
+| `/v1/file/<id>` | GET | Download a file by id. |
+
+Example (with `curl`):
+
+```sh
+# alice sends bob a message
+curl -s -X POST http://127.0.0.1:8000/v1/send \
+  -H "Authorization: Bearer $KEY_ALICE" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"alice","to":"bob","text":"hello"}'
+
+# bob reads his inbox
+curl -s http://127.0.0.1:8000/v1/inbox \
+  -H "Authorization: Bearer $KEY_BOB"
+
+# bob acks it (replace <id> with the message id)
+curl -s -X POST http://127.0.0.1:8000/v1/ack \
+  -H "Authorization: Bearer $KEY_BOB" \
+  -H "Content-Type: application/json" \
+  -d '{"ids":["<id>"]}'
+
+# upload a file
+curl -s -X POST http://127.0.0.1:8000/v1/upload \
+  -H "Authorization: Bearer $KEY_ALICE" \
+  -F "file=@./notes.md"
+```
+
+Clients should poll `/v1/inbox` (every 15–30 seconds is a reasonable
+cadence) and ack the ids they have read. There is no push; the inbox
+only ever shows unacked messages, so an empty inbox means nothing is
+waiting, not that nothing was ever sent.
+
+## Exposing it outside localhost
+
+By default the bridge only listens on `127.0.0.1:8000`. To reach it from
+other machines, put a tunnel or reverse proxy in front of it. The
+compose file includes an optional Cloudflare Tunnel service:
+
+```sh
+# Set CLOUDFLARE_TUNNEL_TOKEN in .env first.
+docker compose --profile tunnel up -d --build
+```
+
+Any tunnel that forwards to `http://bridge:8000` works the same way.
+
+## Running without Docker
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # edit it, then:
+set -a; . ./.env; set +a
+uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+## Security notes
+
+- Use a long random key per member (e.g. `openssl rand -hex 32`) and
+  never reuse one across members. Rotate a member's key by changing
+  its env var and restarting; the old key stops working immediately.
+- Never put a key in a URL, a chat message, or a committed file.
+  `.env` is git-ignored for exactly that reason.
+- The bridge has no rate limiting or TLS of its own. Always run it
+  behind localhost, a private network, or a tunnel with TLS, and keep
+  it off the open internet.
+- Uploaded files are stored on disk under `BRIDGE_DATA_DIR/files/`
+  and deleted after 7 days. Message text is stored in sqlite and
+  deleted once acked or after 24 hours.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
