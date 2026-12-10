@@ -41,6 +41,10 @@ Endpoints:
                         caller or to "group" that the caller has not
                         acked yet, excluding the caller's own messages.
                         Admins also see messages addressed to others.
+                        Optional ?wait=<seconds> (0-25, default 0):
+                        long-poll — hold the request until a message
+                        for the caller arrives or the wait expires,
+                        then return. Clients re-issue at once.
   POST /v1/ack      -> Authorization: Bearer <key>; body
                         {"ids":[...]}; marks those messages as read
                         by the caller; fully-acked or expired messages
@@ -53,6 +57,7 @@ Endpoints:
                         file bytes with its Content-Type, or 404.
 """
 
+import asyncio
 import logging
 import mimetypes
 import os
@@ -88,6 +93,14 @@ ADMINS = _env_list("BRIDGE_ADMINS", "")
 GROUP = "group"
 MAX_TEXT_LEN = 4000
 TTL_SECONDS = 24 * 3600
+# Long polling: /v1/inbox accepts ?wait=<seconds> (0 = return at once,
+# the historic behaviour). The server holds the request until a new
+# message for the caller arrives or the wait expires, then returns.
+# Clients re-issue immediately, so delivery is near-real-time with
+# one request per wait window instead of one poll every few seconds.
+# Capped at 25 s to stay under common proxy timeouts (30 s).
+LONG_POLL_MAX_WAIT = 25
+LONG_POLL_INTERVAL = 0.25
 
 # Persistent storage. Messages, acks and file metadata live in a small
 # sqlite DB under DATA_DIR (BRIDGE_DATA_DIR env, default: the app dir),
@@ -362,23 +375,48 @@ async def send(request: Request):
     return {"ok": True, "id": mid}
 
 
+def _inbox_items_locked(caller: str):
+    """Unread inbox items for caller. Call with _lock held."""
+    is_admin = caller in ADMINS
+    return [
+        {"id": m["id"], "from": m["from"], "to": m["to"],
+         "text": m["text"], "ts": m["ts"]}
+        for m in sorted(_messages.values(), key=lambda x: x["created_at"])
+        if (m["to"] == caller or m["to"] == GROUP or is_admin)
+        and m["from"] != caller
+        and caller not in m["acked_by"]
+    ]
+
+
 @app.get("/v1/inbox")
-def inbox(request: Request):
+async def inbox(request: Request):
     caller = _identify(_bearer_key(request))
     if caller is None:
         return JSONResponse({"ok": False, "error": "unauthorized"},
                             status_code=401)
+    try:
+        wait = float(request.query_params.get("wait", "0") or 0)
+    except ValueError:
+        wait = 0
+    wait = max(0.0, min(wait, LONG_POLL_MAX_WAIT))
     _purge()
     with _lock:
-        is_admin = caller in ADMINS
-        items = [
-            {"id": m["id"], "from": m["from"], "to": m["to"],
-             "text": m["text"], "ts": m["ts"]}
-            for m in sorted(_messages.values(), key=lambda x: x["created_at"])
-            if (m["to"] == caller or m["to"] == GROUP or is_admin)
-            and m["from"] != caller
-            and caller not in m["acked_by"]
-        ]
+        items = _inbox_items_locked(caller)
+    if items or wait <= 0:
+        return {"messages": items, "count": len(items)}
+    # Long poll: re-check until a message arrives or the wait expires.
+    # The lock is only held for the instant of each check, never
+    # across the sleep, so sends are never blocked by a waiting poll.
+    deadline = asyncio.get_event_loop().time() + wait
+    while True:
+        remaining = deadline - asyncio.get_event_loop().time()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(LONG_POLL_INTERVAL, remaining))
+        with _lock:
+            items = _inbox_items_locked(caller)
+        if items:
+            break
     return {"messages": items, "count": len(items)}
 
 
