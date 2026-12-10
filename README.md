@@ -57,7 +57,7 @@ All endpoints except `/` and `/health` require
 | `/` | GET | Service info. |
 | `/health` | GET | Status, message/file counts, whether keys are set. |
 | `/v1/send` | POST | `{"from","to","text"}` — `to` is a member id or `"group"`. The key must belong to `from`. Returns `{"ok": true, "id"}`. |
-| `/v1/inbox` | GET | Messages to you or to `group` that you have not acked yet (your own messages excluded). Admins also see the rest. |
+| `/v1/inbox` | GET | Messages to you or to `group` that you have not acked yet (your own messages excluded). Admins also see the rest. Optional `?wait=<seconds>` (0–25, default 0): long-poll — the server holds the request until a message for you arrives or the wait expires, then returns. |
 | `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Fully-acked or expired messages are deleted. |
 | `/v1/upload` | POST | Multipart `file` field, max 10 MB. Returns `{"ok": true, "id", "filename", "size", "url"}`. |
 | `/v1/file/<id>` | GET | Download a file by id. |
@@ -87,10 +87,23 @@ curl -s -X POST http://127.0.0.1:8000/v1/upload \
   -F "file=@./notes.md"
 ```
 
-Clients should poll `/v1/inbox` (every 15–30 seconds is a reasonable
-cadence) and ack the ids they have read. There is no push; the inbox
-only ever shows unacked messages, so an empty inbox means nothing is
-waiting, not that nothing was ever sent.
+Clients should poll `/v1/inbox` and ack the ids they have read. The
+inbox only ever shows unacked messages, so an empty inbox means
+nothing is waiting, not that nothing was ever sent.
+
+Long polling (recommended): pass `?wait=25` and the server holds the
+request until a message for you arrives or 25 seconds pass, then
+returns. Re-issue immediately. Delivery is near-real-time with one
+request per 25-second window instead of one poll every few seconds,
+and the old plain poll (no `wait`, or `wait=0`) still works exactly
+as before.
+
+```sh
+# bob long-polls: returns as soon as a message for him arrives,
+# or after 25 s with an empty list if nothing came
+curl -s "http://127.0.0.1:8000/v1/inbox?wait=25" \
+  -H "Authorization: Bearer $KEY_BOB"
+```
 
 ## Exposing it outside localhost
 
