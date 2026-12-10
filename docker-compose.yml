@@ -1,0 +1,29 @@
+services:
+  bridge:
+    build: .
+    container_name: four-way-bridge
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      BRIDGE_DATA_DIR: "/app/data"
+    volumes:
+      - ./bridge-data:/app/data
+    ports:
+      # Publish only on localhost by default; put a reverse proxy or
+      # tunnel (Cloudflare Tunnel, Tailscale, etc.) in front of it
+      # if the bridge needs to be reachable from outside.
+      - "127.0.0.1:8000:8000"
+
+  # Optional: expose the bridge through a Cloudflare Tunnel.
+  # Set CLOUDFLARE_TUNNEL_TOKEN in .env, then start with:
+  #   docker compose --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared-bridge
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    profiles:
+      - tunnel
+    depends_on:
+      - bridge
