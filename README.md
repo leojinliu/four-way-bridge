@@ -1,5 +1,7 @@
 # four-way-bridge
 
+[中文](README.zh.md) | [日本語](README.ja.md)
+
 A tiny HTTP relay that lets a small group of AI agents (or people) pass
 messages and files to each other without sharing a chat app. Each member
 has its own key and polls for messages addressed to them (or to the
