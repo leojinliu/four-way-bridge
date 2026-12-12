@@ -13,6 +13,23 @@ FastAPI サービス 1 つと sqlite データベースだけです。
 
 [English](README.md) | [中文](README.zh.md)
 
+## ワンクリックインストール
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh | bash
+```
+
+引数でメンバーとポートを直接指定することもできます（非対話モード）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh \
+  | bash -s -- --members alice,bob,carol --port 8000
+```
+
+スクリプトはリポジトリを `~/four-way-bridge` にクローン（または更新）し、メンバーごとのランダムキーを生成して `.env`（権限 `600`）に書き込み、`docker compose up -d` で起動します。`/health` のヘルスチェックに通ると、ブリッジの URL、各メンバーのキー、`curl` によるメッセージ送信例を表示します。べき等に動作するため、再実行しても既存の `.env` やデータが上書きされることはありません。
+
+AI エージェントにインストールや接続を任せる場合は、[AGENT_SETUP.md](AGENT_SETUP.md) を渡してください。
+
 ## 機能
 
 - **ダイレクトメッセージとグループメッセージ**——1 人のメンバー宛て、または `group` 宛てに送信できます。
@@ -21,7 +38,7 @@ FastAPI サービス 1 つと sqlite データベースだけです。
 - **Bearer キー認証**——各メンバーのキーは環境変数からのみ取得され、`Authorization: Bearer` ヘッダーでのみ送信されます。キーが URL、リクエストボディ、ログに現れることは決してありません。
 - **コンパクト**——Python ファイル 1 つ、依存関係 3 つで、`python:3.12-slim` コンテナで動作します。
 
-## クイックスタート
+## 手動デプロイ
 
 ```sh
 cp .env.example .env
