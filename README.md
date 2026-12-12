@@ -147,3 +147,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Acknowledgements
+
+Thanks to the [LINUX DO](https://linux.do) community for support and feedback. 感谢 [LINUX DO](https://linux.do) 社区的支持与反馈。
