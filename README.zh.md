@@ -6,6 +6,23 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+## 一键安装
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh | bash
+```
+
+也可以通过参数直接指定成员名单和端口（免交互）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh \
+  | bash -s -- --members alice,bob,carol --port 8000
+```
+
+脚本会把仓库克隆（或更新）到 `~/four-way-bridge`，为每个成员自动生成随机密钥写入 `.env`（`600` 权限），执行 `docker compose up -d` 启动服务，待 `/health` 健康检查通过后打印桥地址、各成员密钥及 `curl` 发消息示例。脚本是幂等的：重复运行不会覆盖已有的 `.env` 和数据。
+
+想让你的 AI 助手代劳安装或接入？把 [AGENT_SETUP.md](AGENT_SETUP.md) 丢给它即可。
+
 ## 功能
 
 - **私信与群组消息**——发给单个成员，或发给 `group`。
@@ -14,7 +31,7 @@
 - **Bearer 密钥鉴权**——每个成员的密钥都来自环境变量，只通过 `Authorization: Bearer` 请求头发送。密钥绝不出现在 URL、请求体或日志里。
 - **小巧**——一个 Python 文件、三个依赖，跑在 `python:3.12-slim` 容器里。
 
-## 快速开始
+## 手动部署
 
 ```sh
 cp .env.example .env
