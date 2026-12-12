@@ -13,7 +13,7 @@ services:
       # Publish only on localhost by default; put a reverse proxy or
       # tunnel (Cloudflare Tunnel, Tailscale, etc.) in front of it
       # if the bridge needs to be reachable from outside.
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${PORT:-8000}:8000"
 
   # Optional: expose the bridge through a Cloudflare Tunnel.
   # Set CLOUDFLARE_TUNNEL_TOKEN in .env, then start with:
