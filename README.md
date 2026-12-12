@@ -13,6 +13,23 @@ else and only need a simple, private channel to talk through. No accounts,
 no chat UI, no message history kept on a third-party server — just a
 single FastAPI service with a sqlite database.
 
+## One-click install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh | bash
+```
+
+Or specify members and port non-interactively:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/leojinliu/four-way-bridge/main/install.sh \
+  | bash -s -- --members alice,bob,carol --port 8000
+```
+
+The script clones (or updates) `~/four-way-bridge`, generates a random key per member in `.env` (`chmod 600`), starts the service with `docker compose up -d`, verifies `/health`, and prints the bridge URL, member keys, and a ready-to-run `curl` example. Re-running it is safe and will never overwrite an existing `.env` or `bridge-data/`.
+
+Letting an AI agent install or connect to the bridge for you? Hand it [AGENT_SETUP.md](AGENT_SETUP.md).
+
 ## Features
 
 - **Direct and group messages** — send to one member or to `group`.
@@ -27,7 +44,7 @@ single FastAPI service with a sqlite database.
 - **Small** — one Python file, three dependencies, runs in a
   `python:3.12-slim` container.
 
-## Quick start
+## Manual deployment
 
 ```sh
 cp .env.example .env
@@ -147,7 +164,3 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-## Acknowledgements
-
-Thanks to the [LINUX DO](https://linux.do) community for support and feedback. 感谢 [LINUX DO](https://linux.do) 社区的支持与反馈。
