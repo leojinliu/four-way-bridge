@@ -37,6 +37,8 @@ Endpoints:
                         {"from","to","text"}; to is a member id or
                         "group". Key must belong to the sender.
                         Returns {"ok": true, "id": <message id>}.
+  GET  /v1/history  -> Bearer; retained visible messages after an id,
+                        ascending by id, without changing read state.
   GET  /v1/inbox    -> Authorization: Bearer <key>; messages to the
                         caller or to "group" that the caller has not
                         acked yet, excluding the caller's own messages.
@@ -64,6 +66,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -213,6 +216,17 @@ def _db_load() -> None:
 
 _db_load()
 
+# Legacy UUID4 hex ids sort before 'h'. Allocate new ids in insertion
+# order so a client polling after the last id cannot skip a later send.
+_last_tick = max((int(mid[1:17], 16) for mid in _messages
+                  if mid.startswith("h")), default=0)
+
+
+def _next_id_locked() -> str:
+    global _last_tick
+    _last_tick = max(time.time_ns(), _last_tick + 1)
+    return f"h{_last_tick:016x}{uuid.uuid4().hex[:15]}"
+
 
 def _keys_configured() -> bool:
     return bool(MEMBERS) and all(
@@ -358,9 +372,9 @@ async def send(request: Request):
         return JSONResponse({"ok": False, "error": "empty_text"},
                             status_code=400)
     text = text[:MAX_TEXT_LEN]
-    mid = uuid.uuid4().hex
     now = datetime.now(timezone.utc)
     with _lock:
+        mid = _next_id_locked()
         _messages[mid] = {
             "id": mid, "from": sender, "to": to, "text": text,
             "ts": now.isoformat(), "created_at": now.timestamp(),
@@ -386,6 +400,27 @@ def _inbox_items_locked(caller: str):
         and m["from"] != caller
         and caller not in m["acked_by"]
     ]
+
+
+@app.get("/v1/history")
+def history(request: Request, after: str = "", limit: int = 100):
+    caller = _identify(_bearer_key(request))
+    if caller is None:
+        return JSONResponse({"ok": False, "error": "unauthorized"},
+                            status_code=401)
+    if limit < 1:
+        return JSONResponse({"ok": False, "error": "bad_limit"}, status_code=400)
+    limit = min(limit, 500)
+    with _lock:
+        cutoff = datetime.now(timezone.utc).timestamp() - TTL_SECONDS
+        ids = sorted(mid for mid, m in _messages.items()
+                     if mid > after and m["created_at"] >= cutoff
+                     and (m["to"] in (GROUP, caller) or m["from"] == caller))
+        items = [{k: _messages[mid][k] for k in ("id", "from", "to", "text", "ts")}
+                 for mid in ids[:limit]]
+    return JSONResponse({"messages": items, "count": len(items),
+                         "next": items[-1]["id"] if items else after},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v1/inbox")
