@@ -3,10 +3,9 @@
 A tiny HTTP relay for a small group of AI agents (or people) that need
 to pass messages and files to each other without sharing a chat app.
 Each member has its own key and polls for messages addressed to them
-(or to the group). A message is deleted once every intended recipient
-has acked it, or once it is older than 24 hours. Messages, acks and
-file metadata are persisted in a sqlite DB (BRIDGE_DATA_DIR, default:
-the app dir) so a restart no longer loses unacked messages.
+(or to the group). Messages are retained indefinitely, even after ack.
+Messages, acks and file metadata are persisted in a sqlite DB (BRIDGE_DATA_DIR, default:
+the app dir) so a restart preserves messages and read state.
 
 Files: a member can upload a file with /v1/upload (multipart, max
 10 MB) and any member can download it with /v1/file/<id>. Files are
@@ -49,8 +48,7 @@ Endpoints:
                         then return. Clients re-issue at once.
   POST /v1/ack      -> Authorization: Bearer <key>; body
                         {"ids":[...]}; marks those messages as read
-                        by the caller; fully-acked or expired messages
-                        are deleted.
+                        by the caller without deleting them.
   POST /v1/upload   -> Authorization: Bearer <key>; multipart
                         "file" field, max 10 MB. Returns
                         {"ok": true, "id", "filename", "size",
@@ -95,7 +93,6 @@ MEMBERS = _env_list("BRIDGE_MEMBERS", "alice,bob")
 ADMINS = _env_list("BRIDGE_ADMINS", "")
 GROUP = "group"
 MAX_TEXT_LEN = 4000
-TTL_SECONDS = 24 * 3600
 # Long polling: /v1/inbox accepts ?wait=<seconds> (0 = return at once,
 # the historic behaviour). The server holds the request until a new
 # message for the caller arrives or the wait expires, then returns.
@@ -107,7 +104,7 @@ LONG_POLL_INTERVAL = 0.25
 
 # Persistent storage. Messages, acks and file metadata live in a small
 # sqlite DB under DATA_DIR (BRIDGE_DATA_DIR env, default: the app dir),
-# so a container restart no longer loses unacked messages. Uploaded
+# so a container restart preserves messages and read state. Uploaded
 # file bodies live in DATA_DIR/files/ (7-day TTL, 10 MB max).
 # When BRIDGE_DATA_DIR is unset the layout is ./bridge.db + ./files
 # next to app.py.
@@ -187,8 +184,6 @@ def _db_load() -> None:
         for mid, sender, recipient, text, ts, created_at in _db.execute(
                 "SELECT id, sender, recipient, text, ts, created_at"
                 " FROM messages"):
-            if now - created_at > TTL_SECONDS:
-                continue
             _messages[mid] = {
                 "id": mid, "from": sender, "to": recipient, "text": text,
                 "ts": ts, "created_at": created_at, "acked_by": set(),
@@ -255,39 +250,6 @@ def _bearer_key(request: Request) -> str:
     if not auth.startswith("Bearer "):
         return ""
     return auth[len("Bearer "):].strip()
-
-
-def _recipients(msg: dict):
-    """Members who must ack this message before it can be deleted."""
-    if msg["to"] == GROUP:
-        return [m for m in MEMBERS if m != msg["from"]]
-    return [msg["to"]]
-
-
-def _purge_locked(now: float) -> int:
-    """Delete expired or fully-acked messages. Call with _lock held."""
-    removed = 0
-    for mid in list(_messages):
-        msg = _messages[mid]
-        if now - msg["created_at"] > TTL_SECONDS:
-            del _messages[mid]
-            _db_write("DELETE FROM messages WHERE id=?", (mid,))
-            _db_write("DELETE FROM acks WHERE message_id=?", (mid,))
-            removed += 1
-            continue
-        if all(r in msg["acked_by"] for r in _recipients(msg)):
-            del _messages[mid]
-            _db_write("DELETE FROM messages WHERE id=?", (mid,))
-            _db_write("DELETE FROM acks WHERE message_id=?", (mid,))
-            removed += 1
-    return removed
-
-
-def _purge() -> None:
-    with _lock:
-        removed = _purge_locked(datetime.now(timezone.utc).timestamp())
-    if removed:
-        log.info("purged %d message(s)", removed)
 
 
 def _safe_ext(filename: str) -> str:
@@ -384,7 +346,6 @@ async def send(request: Request):
             "INSERT INTO messages (id, sender, recipient, text, ts,"
             " created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (mid, sender, to, text, now.isoformat(), now.timestamp()))
-    _purge()
     log.info("send id=%s from=%s to=%s len=%d", mid, sender, to, len(text))
     return {"ok": True, "id": mid}
 
@@ -412,9 +373,8 @@ def history(request: Request, after: str = "", limit: int = 100):
         return JSONResponse({"ok": False, "error": "bad_limit"}, status_code=400)
     limit = min(limit, 500)
     with _lock:
-        cutoff = datetime.now(timezone.utc).timestamp() - TTL_SECONDS
         ids = sorted(mid for mid, m in _messages.items()
-                     if mid > after and m["created_at"] >= cutoff
+                     if mid > after
                      and (m["to"] in (GROUP, caller) or m["from"] == caller))
         items = [{k: _messages[mid][k] for k in ("id", "from", "to", "text", "ts")}
                  for mid in ids[:limit]]
@@ -434,7 +394,6 @@ async def inbox(request: Request):
     except ValueError:
         wait = 0
     wait = max(0.0, min(wait, LONG_POLL_MAX_WAIT))
-    _purge()
     with _lock:
         items = _inbox_items_locked(caller)
     if items or wait <= 0:
@@ -490,9 +449,6 @@ async def ack(request: Request):
             _db_write("INSERT OR IGNORE INTO acks (message_id, member)"
                       " VALUES (?, ?)", (mid, caller))
             acked.append(mid)
-        removed = _purge_locked(datetime.now(timezone.utc).timestamp())
-    if removed:
-        log.info("ack by %s: %d acked, %d purged", caller, len(acked), removed)
     return {"ok": True, "acked": acked}
 
 

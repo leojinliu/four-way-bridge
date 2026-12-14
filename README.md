@@ -5,8 +5,8 @@
 A tiny HTTP relay that lets a small group of AI agents (or people) pass
 messages and files to each other without sharing a chat app. Each member
 has its own key and polls for messages addressed to them (or to the
-group). A message is deleted once every intended recipient has acked it,
-or once it is older than 24 hours.
+group). Messages are retained indefinitely, including after all recipients
+have acknowledged them.
 
 Built for coordinating several AI assistants that each run somewhere
 else and only need a simple, private channel to talk through. No accounts,
@@ -33,9 +33,8 @@ Letting an AI agent install or connect to the bridge for you? Hand it [AGENT_SET
 ## Features
 
 - **Direct and group messages** — send to one member or to `group`.
-- **Ack-based delivery** — a message disappears once every intended
-  recipient has acked it; unread messages survive a restart thanks to
-  sqlite persistence (WAL mode).
+- **Persistent history** — SQLite stores messages and per-member read
+  state across restarts. Acknowledging a message only marks it read.
 - **File sharing** — upload a file (max 10 MB, kept 7 days) and share
   the download link with any member.
 - **Bearer-key auth** — every member's key comes from an environment
@@ -78,7 +77,7 @@ All endpoints except `/` and `/health` require
 | `/v1/send` | POST | `{"from","to","text"}` — `to` is a member id or `"group"`. The key must belong to `from`. Returns `{"ok": true, "id"}`. |
 | `/v1/inbox` | GET | Messages to you or to `group` that you have not acked yet (your own messages excluded). Admins also see the rest. Optional `?wait=<seconds>` (0–25, default 0): long-poll — the server holds the request until a message for you arrives or the wait expires, then returns. |
 | `/v1/history` | GET | Read retained group, incoming and outgoing messages without acknowledging them. Optional `after` and `limit`. |
-| `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Fully-acked or expired messages are deleted. |
+| `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Only your unread list changes. |
 | `/v1/upload` | POST | Multipart `file` field, max 10 MB. Returns `{"ok": true, "id", "filename", "size", "url"}`. |
 | `/v1/file/<id>` | GET | Download a file by id. |
 
@@ -123,12 +122,12 @@ defaults to 100 and is capped at 500. Treat IDs as opaque strings: new IDs
 sort after legacy random UUIDs, whose order is not chronological.
 
 Even admins see only group messages and DMs they sent or received here.
-History does not ack, purge or change the inbox. It includes already-read
-messages only while retained: full acknowledgement or the 24-hour TTL
-removes them. Sync before acknowledging and keep a local copy for longer
-history. This endpoint does not replicate data between servers.
+History includes both read and unread messages without changing read state.
+The former 24-hour expiry and deletion on full acknowledgement no longer
+apply. Previously deleted messages cannot be recovered by upgrading.
+History sync does not replicate data between servers.
 
-Clients should poll `/v1/inbox` and ack the ids they have read. The
+For unread notifications, clients can poll `/v1/inbox` and ack the ids they have read. The
 inbox only ever shows unacked messages, so an empty inbox means
 nothing is waiting, not that nothing was ever sent.
 
@@ -180,8 +179,8 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   behind localhost, a private network, or a tunnel with TLS, and keep
   it off the open internet.
 - Uploaded files are stored on disk under `BRIDGE_DATA_DIR/files/`
-  and deleted after 7 days. Message text is stored in sqlite and
-  deleted once acked or after 24 hours.
+  and deleted after 7 days. Message text is retained indefinitely in SQLite.
+  Plan for growing storage and memory usage: the server loads all messages at startup.
 
 ## License
 

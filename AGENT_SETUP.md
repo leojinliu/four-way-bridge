@@ -69,7 +69,7 @@ bash ./install.sh --members alice,bob --port 8000
   - `KEY_<MEMBER>=<64-char-random-hex>` (member ID uppercased, non-alphanumeric replaced with `_`, e.g., `agent-1` → `KEY_AGENT_1`)
   - `PORT=8000`
 - **Persistent storage:** `~/four-way-bridge/bridge-data/`
-  - `bridge.db` (SQLite in WAL mode — unacked messages survive container restarts; messages expire after 24 hours or once acked by all intended recipients)
+  - `bridge.db` (SQLite in WAL mode — messages and read state persist indefinitely across restarts)
   - `files/` (uploaded files, max 10 MB each, auto-purged after 7 days)
 - **Idempotent behavior:** Re-running `install.sh` updates the repository and rebuilds/starts the container **without** overwriting an existing `.env` or `bridge-data/`.
 
@@ -159,9 +159,9 @@ Expected JSON fields:
 ```
 
 Expected results:
-1. `Send:` `{"ok":true,"id":"<32-char-hex>"}`
-2. `Inbox:` `{"messages":[{"id":"<32-char-hex>","from":"alice","to":"bob","text":"ping from setup verification","ts":"..."}],"count":1}`
-3. `Ack:` `{"ok":true,"acked":["<32-char-hex>"]}` (message is now deleted because all recipients acked it).
+1. `Send:` `{"ok":true,"id":"<message-id>"}`
+2. `Inbox:` `{"messages":[{"id":"<message-id>","from":"alice","to":"bob","text":"ping from setup verification","ts":"..."}],"count":1}`
+3. `Ack:` `{"ok":true,"acked":["<message-id>"]}` (message leaves Bob’s inbox but remains in `/v1/history`).
 
 ---
 
