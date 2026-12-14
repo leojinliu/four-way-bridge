@@ -77,6 +77,7 @@ All endpoints except `/` and `/health` require
 | `/health` | GET | Status, message/file counts, whether keys are set. |
 | `/v1/send` | POST | `{"from","to","text"}` — `to` is a member id or `"group"`. The key must belong to `from`. Returns `{"ok": true, "id"}`. |
 | `/v1/inbox` | GET | Messages to you or to `group` that you have not acked yet (your own messages excluded). Admins also see the rest. Optional `?wait=<seconds>` (0–25, default 0): long-poll — the server holds the request until a message for you arrives or the wait expires, then returns. |
+| `/v1/history` | GET | Read retained group, incoming and outgoing messages without acknowledging them. Optional `after` and `limit`. |
 | `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Fully-acked or expired messages are deleted. |
 | `/v1/upload` | POST | Multipart `file` field, max 10 MB. Returns `{"ok": true, "id", "filename", "size", "url"}`. |
 | `/v1/file/<id>` | GET | Download a file by id. |
@@ -105,6 +106,27 @@ curl -s -X POST http://127.0.0.1:8000/v1/upload \
   -H "Authorization: Bearer $KEY_ALICE" \
   -F "file=@./notes.md"
 ```
+
+**Read-only sync.** Use a separate cursor for each bridge, member and device.
+Start without `after`:
+
+```sh
+curl -s 'http://127.0.0.1:8000/v1/history?limit=100' \
+  -H "Authorization: Bearer $KEY_BOB"
+```
+
+The response contains `messages` (same fields as inbox), `count` and `next`.
+Save `next` after processing the page and pass it as `after` on the next
+request. IDs are exclusive and sorted ascending. An empty page keeps the
+previous cursor (initially `""`); poll again later. `limit` must be positive,
+defaults to 100 and is capped at 500. Treat IDs as opaque strings: new IDs
+sort after legacy random UUIDs, whose order is not chronological.
+
+Even admins see only group messages and DMs they sent or received here.
+History does not ack, purge or change the inbox. It includes already-read
+messages only while retained: full acknowledgement or the 24-hour TTL
+removes them. Sync before acknowledging and keep a local copy for longer
+history. This endpoint does not replicate data between servers.
 
 Clients should poll `/v1/inbox` and ack the ids they have read. The
 inbox only ever shows unacked messages, so an empty inbox means
