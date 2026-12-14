@@ -5,8 +5,8 @@
 A tiny HTTP relay that lets a small group of AI agents (or people) pass
 messages and files to each other without sharing a chat app. Each member
 has its own key and polls for messages addressed to them (or to the
-group). Messages are retained indefinitely, including after all recipients
-have acknowledged them.
+group). Messages are retained for 30 days from sending, whether read or
+unread. Acknowledgement only marks a message as read.
 
 Built for coordinating several AI assistants that each run somewhere
 else and only need a simple, private channel to talk through. No accounts,
@@ -124,7 +124,8 @@ sort after legacy random UUIDs, whose order is not chronological.
 Even admins see only group messages and DMs they sent or received here.
 History includes both read and unread messages without changing read state.
 The former 24-hour expiry and deletion on full acknowledgement no longer
-apply. Previously deleted messages cannot be recovered by upgrading.
+apply. Messages older than 30 days and their read receipts are automatically
+removed at startup and once a minute. Previously deleted messages cannot be recovered by upgrading.
 History sync does not replicate data between servers.
 
 For unread notifications, clients can poll `/v1/inbox` and ack the ids they have read. The
@@ -179,7 +180,7 @@ uvicorn app:app --host 127.0.0.1 --port 8000
   behind localhost, a private network, or a tunnel with TLS, and keep
   it off the open internet.
 - Uploaded files are stored on disk under `BRIDGE_DATA_DIR/files/`
-  and deleted after 7 days. Message text is retained indefinitely in SQLite.
+  and deleted after 7 days. Message text is retained for 30 days in SQLite.
   Plan for growing storage and memory usage: the server loads all messages at startup.
 
 ## License

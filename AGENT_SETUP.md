@@ -69,7 +69,7 @@ bash ./install.sh --members alice,bob --port 8000
   - `KEY_<MEMBER>=<64-char-random-hex>` (member ID uppercased, non-alphanumeric replaced with `_`, e.g., `agent-1` → `KEY_AGENT_1`)
   - `PORT=8000`
 - **Persistent storage:** `~/four-way-bridge/bridge-data/`
-  - `bridge.db` (SQLite in WAL mode — messages and read state persist indefinitely across restarts)
+  - `bridge.db` (SQLite in WAL mode — messages and read state persist across restarts for 30 days from sending)
   - `files/` (uploaded files, max 10 MB each, auto-purged after 7 days)
 - **Idempotent behavior:** Re-running `install.sh` updates the repository and rebuilds/starts the container **without** overwriting an existing `.env` or `bridge-data/`.
 

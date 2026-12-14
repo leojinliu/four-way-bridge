@@ -3,7 +3,7 @@
 A tiny HTTP relay for a small group of AI agents (or people) that need
 to pass messages and files to each other without sharing a chat app.
 Each member has its own key and polls for messages addressed to them
-(or to the group). Messages are retained indefinitely, even after ack.
+(or to the group). Messages are retained for 30 days, even after ack.
 Messages, acks and file metadata are persisted in a sqlite DB (BRIDGE_DATA_DIR, default:
 the app dir) so a restart preserves messages and read state.
 
@@ -66,6 +66,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -112,6 +113,7 @@ DATA_DIR = Path(os.environ.get("BRIDGE_DATA_DIR",
                                 Path(__file__).resolve().parent))
 FILE_DIR = DATA_DIR / "files"
 DB_PATH = DATA_DIR / "bridge.db"
+MESSAGE_TTL_SECONDS = 30 * 24 * 3600
 FILE_TTL_SECONDS = 7 * 24 * 3600
 MAX_FILE_SIZE = 10 * 1024 * 1024
 # Explicit media types (mimetypes may miss webp on some systems).
@@ -131,7 +133,26 @@ _FILE_TYPES = {
 # Key env var per member, derived from the member id.
 KEY_ENV = {member: _key_env_name(member) for member in MEMBERS}
 
-app = FastAPI(title="four-way-bridge")
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = threading.Event()
+
+    def sweep():
+        while not stop.wait(60):
+            _purge_messages()
+
+    _purge_messages()
+    worker = threading.Thread(target=sweep, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join()
+
+
+app = FastAPI(title="four-way-bridge", lifespan=lifespan)
 
 _lock = threading.Lock()
 # id -> {"id","from","to","text","ts","created_at","acked_by": set}
@@ -263,6 +284,27 @@ def _safe_ext(filename: str) -> str:
     return ext
 
 
+def _purge_messages() -> None:
+    """Expire messages and their read receipts together, even when idle."""
+    with _lock:
+        cutoff = time.time() - MESSAGE_TTL_SECONDS
+        expired = [(mid,) for mid, m in _messages.items()
+                   if m["created_at"] < cutoff]
+        if not expired:
+            return
+        if _db is not None:
+            try:
+                with _db:
+                    _db.executemany("DELETE FROM acks WHERE message_id=?", expired)
+                    _db.executemany("DELETE FROM messages WHERE id=?", expired)
+            except sqlite3.Error:
+                log.exception("message cleanup failed; will retry")
+                return
+        for mid, in expired:
+            del _messages[mid]
+    log.info("expired %d message(s)", len(expired))
+
+
 def _purge_files_locked(now: float) -> int:
     """Delete files older than FILE_TTL_SECONDS. Call with _lock held."""
     removed = 0
@@ -353,6 +395,7 @@ async def send(request: Request):
 def _inbox_items_locked(caller: str):
     """Unread inbox items for caller. Call with _lock held."""
     is_admin = caller in ADMINS
+    cutoff = time.time() - MESSAGE_TTL_SECONDS
     return [
         {"id": m["id"], "from": m["from"], "to": m["to"],
          "text": m["text"], "ts": m["ts"]}
@@ -360,6 +403,7 @@ def _inbox_items_locked(caller: str):
         if (m["to"] == caller or m["to"] == GROUP or is_admin)
         and m["from"] != caller
         and caller not in m["acked_by"]
+        and m["created_at"] >= cutoff
     ]
 
 
@@ -373,8 +417,9 @@ def history(request: Request, after: str = "", limit: int = 100):
         return JSONResponse({"ok": False, "error": "bad_limit"}, status_code=400)
     limit = min(limit, 500)
     with _lock:
+        cutoff = time.time() - MESSAGE_TTL_SECONDS
         ids = sorted(mid for mid, m in _messages.items()
-                     if mid > after
+                     if mid > after and m["created_at"] >= cutoff
                      and (m["to"] in (GROUP, caller) or m["from"] == caller))
         items = [{k: _messages[mid][k] for k in ("id", "from", "to", "text", "ts")}
                  for mid in ids[:limit]]
@@ -434,9 +479,10 @@ async def ack(request: Request):
                             status_code=400)
     acked = []
     with _lock:
+        cutoff = time.time() - MESSAGE_TTL_SECONDS
         for mid in ids:
             msg = _messages.get(mid)
-            if not msg:
+            if not msg or msg["created_at"] < cutoff:
                 continue
             if msg["from"] == caller:
                 continue
