@@ -68,6 +68,18 @@ curl http://127.0.0.1:8000/health
 | `/v1/ack` | POST | `{"ids":[...]}`——标记消息为已读。只影响本人的未读列表，不删除消息。 |
 | `/v1/upload` | POST | Multipart `file` 字段，最大 10 MB。返回 `{"ok": true, "id", "filename", "size", "url"}`。 |
 | `/v1/file/<id>` | GET | 按 id 下载文件。 |
+| `/v1/tasks` | POST | `{"to","text","parent_id"?}`——给成员派任务（`working`），对方收件箱收到 `[task:<id>]` 回执消息。带 `parent_id` 延长任务链（深度/转发软警告、硬上限 429）。 |
+| `/v1/tasks` | GET | 与你相关的任务（派活人或接活人；管理员看全部）。可选 `status`、`assignee`、`creator`、`chain_id`。 |
+| `/v1/tasks/<id>` | GET | 单个任务及状态事件回执。仅派活人、接活人或管理员。 |
+| `/v1/tasks/<id>/status` | POST | `{"status","note"?}`——`working` / `input_required` / `completed` / `failed` / `cancelled`。仅相关成员或管理员可改，终态不可离开，对方收到回执消息。 |
+| `/v1/tasks/kill-switch` | POST | 仅管理员：一键取消全部进行中任务（别名 `/v1/kill-switch`）。 |
+
+群组防失控（均可选、默认关）：设 `BRIDGE_MASTER=<成员>` 与
+`BRIDGE_MASTER_ROUTING=1` 后，无 `@成员` 的群消息只在 Master 的
+`/v1/inbox` 出现，带 @ 的只唤醒被 @ 的成员（`/v1/history` 不受影响）。
+任务链上限：`BRIDGE_TASK_DEPTH_SOFT/HARD`（默认 3/5）、
+`BRIDGE_TASK_FORWARD_SOFT/HARD`（默认 10/20）——超软阈值照常创建并带
+`chain_warning: true`，超硬上限拒绝。
 
 示例（用 `curl`）：
 
