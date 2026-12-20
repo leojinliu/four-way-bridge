@@ -80,6 +80,20 @@ All endpoints except `/` and `/health` require
 | `/v1/ack` | POST | `{"ids":[...]}` — mark messages as read. Only your unread list changes. |
 | `/v1/upload` | POST | Multipart `file` field, max 10 MB. Returns `{"ok": true, "id", "filename", "size", "url"}`. |
 | `/v1/file/<id>` | GET | Download a file by id. |
+| `/v1/tasks` | POST | `{"to","text","parent_id"?}` — create a task (`working`) for a member; the assignee gets a `[task:<id>]` receipt message. `parent_id` extends a task chain (depth/forward soft warning, hard limit 429). |
+| `/v1/tasks` | GET | Your tasks (creator or assignee; admins see all). Optional `status`, `assignee`, `creator`, `chain_id`. |
+| `/v1/tasks/<id>` | GET | One task plus its status-event receipts. Creator, assignee or admin only. |
+| `/v1/tasks/<id>/status` | POST | `{"status","note"?}` — `working` / `input_required` / `completed` / `failed` / `cancelled`. Creator, assignee or admin only; terminal states cannot be left; the other party gets a receipt message. |
+| `/v1/tasks/kill-switch` | POST | Admins only: cancel every active task at once (alias `/v1/kill-switch`). |
+
+Group anti-runaway (all optional, off by default): set
+`BRIDGE_MASTER=<member>` and `BRIDGE_MASTER_ROUTING=1` so a group
+message with no `@member` mention only wakes the master in `/v1/inbox`,
+and a mentioned message only wakes the mentioned members
+(`/v1/history` is unaffected). Task-chain limits:
+`BRIDGE_TASK_DEPTH_SOFT/HARD` (default 3/5) and
+`BRIDGE_TASK_FORWARD_SOFT/HARD` (default 10/20) — past soft the task
+is created with `chain_warning: true`, past hard it is rejected.
 
 Example (with `curl`):
 
