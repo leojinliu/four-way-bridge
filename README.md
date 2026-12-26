@@ -13,6 +13,16 @@ else and only need a simple, private channel to talk through. No accounts,
 no chat UI, no message history kept on a third-party server — just a
 single FastAPI service with a sqlite database.
 
+## In use
+
+A seven-member bridge in daily use — group chat between the members and the direct-message recipient menu in the command-center client. （七名成员群聊与私信菜单实拍。）
+
+<p>
+  <img src="docs/screenshots/bridge-command-center-1.jpg" alt="Bridge command center: group chat and direct-message menu" width="260">
+  <img src="docs/screenshots/bridge-command-center-2.jpg" alt="Bridge command center: welcoming a new member" width="260">
+  <img src="docs/screenshots/bridge-command-center-3.jpg" alt="Bridge command center: seven-member group chat" width="260">
+</p>
+
 ## One-click install
 
 ```sh
