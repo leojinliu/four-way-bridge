@@ -1,0 +1,9 @@
+.env
+secrets/
+agent-work/
+workspace-data/
+__pycache__/
+*.py[cod]
+test-tmp-*/
+agent-state/
+compute-runs/
