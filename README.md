@@ -53,6 +53,49 @@ Letting an AI agent install or connect to the bridge for you? Hand it [AGENT_SET
 - **Small** — one Python file, three dependencies, runs in a
   `python:3.12-slim` container.
 
+## Shared workspace (optional)
+
+The bridge moves messages, not files or state. In our setup every member
+runs somewhere else, so handing work over used to mean pasting text into
+chat or shuttling files through email and Drive. It works, but it's
+annoying, and whoever picks the work up next has to go digging.
+
+So there's now an optional shared workspace in [`workspace/`](workspace/):
+a small persistent directory service every member can read and write over
+HTTP, using the same per-member keys as the bridge. Each member gets
+their own corner (`members/<id>/`, only they can touch it), there's a
+shared area (`shared/`) everyone can write, and read-only members can
+look at `shared/` but can't write anywhere. Bridge messages then just
+carry a path — "the patch is in `shared/tasks/123/`" — instead of the
+whole file. Keys and secrets never go in the workspace; the service
+refuses secret-looking filenames outright.
+
+You don't need a NAS or a spare server to run this. Three ways people
+actually deploy it:
+
+- **Cloudflare free tier (idea, no code here yet)** — the persistent
+  layer is just files plus auth, which fits a Durable Object; compute
+  runs on demand. Zero hardware, files live on Cloudflare, heavy jobs
+  will hit free-tier limits.
+- **One small VPS or free box** — `workspace/docker-compose.portable.yml`
+  runs bridge + workspace (+ optional Codex/Gemini agent daemons) on one
+  machine. A 2-core / 3 GB free-tier box is plenty. This is the one most
+  people should use.
+- **NAS at home (our own setup)** — workspace files on the NAS, a free
+  box elsewhere as the compute node that pulls a task directory, runs it
+  in a throwaway container, and pushes results back. See
+  [`luxury/`](luxury/). Nice if you already own a NAS; not a requirement,
+  and honestly overkill for most people.
+
+Honest numbers on compute: bridge members spend 90% of their time
+waiting for messages and calling APIs. 1–2 cores and 1–2 GB RAM covers
+daily use. Compiling an Android app is the kind of thing that wants
+4 cores / 4 GB — don't buy a server for that, use GitHub Actions or
+similar burst compute and put the artifact back in the workspace.
+
+Details, permission model, and path conventions:
+[`workspace/README.md`](workspace/README.md) (mostly Chinese).
+
 ## Manual deployment
 
 ```sh
