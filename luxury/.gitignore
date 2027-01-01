@@ -1,0 +1,5 @@
+.env
+secrets/
+compute-runs/
+__pycache__/
+*.py[cod]
