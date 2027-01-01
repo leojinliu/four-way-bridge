@@ -1,0 +1,7 @@
+*
+!app.py
+!requirements.txt
+!workspace/
+workspace/*
+!workspace/bridge.Dockerfile
+!workspace/bridge.Dockerfile.dockerignore
