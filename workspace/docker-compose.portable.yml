@@ -1,0 +1,143 @@
+services:
+  bridge:
+    build:
+      context: ../
+      dockerfile: workspace/bridge.Dockerfile
+    env_file: .env
+    environment:
+      PORT: "8000"
+      BRIDGE_DATA_DIR: /data
+    volumes:
+      - bridge-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  workspace:
+    build: .
+    env_file: .env
+    environment:
+      WS_DATA_DIR: /data
+      WS_HOST: 0.0.0.0
+      WS_PORT: "8010"
+    volumes:
+      - workspace-data:/data
+    ports:
+      - "127.0.0.1:8010:8010"
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  codex-daemon:
+    profiles: [agents]
+    init: true
+    image: ${CODEX_DAEMON_IMAGE:-local/bridge-codex-daemon:configure-me}
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    entrypoint: [python3, /opt/agents/codex-daemon.py]
+    working_dir: /work
+    environment:
+      BRIDGE_URL: http://bridge:8000
+      BRIDGE_ALLOW_PRIVATE_HTTP: "1"
+      BRIDGE_MEMBER: codex
+      BRIDGE_KEY_FILE: /run/secrets/bridge_key
+      AGENT_ALLOWED_SENDERS: ${AGENT_ALLOWED_SENDERS:-alice,bob}
+      AGENT_WORK_DIR: /work
+      AGENT_STATE_DIR: /state
+      CODEX_HOME: /codex-home
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./agents:/opt/agents:ro
+      - ./agent-work/codex/work:/work
+      - ./agent-work/codex/state:/state
+      - ./agent-work/codex/home:/codex-home
+    secrets:
+      - source: codex_bridge_key
+        target: bridge_key
+        mode: 0400
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    depends_on: [bridge, workspace]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  gemini-daemon:
+    profiles: [agents]
+    init: true
+    image: python:3.12-slim
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    entrypoint: [python3, /opt/agents/gemini-daemon.py]
+    working_dir: /work
+    environment:
+      BRIDGE_URL: http://bridge:8000
+      BRIDGE_ALLOW_PRIVATE_HTTP: "1"
+      BRIDGE_MEMBER: gemini
+      BRIDGE_KEY_FILE: /run/secrets/bridge_key
+      GEMINI_API_KEY_FILE: /run/secrets/gemini_api_key
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      AGENT_ALLOWED_SENDERS: ${AGENT_ALLOWED_SENDERS:-alice,bob}
+      AGENT_WORK_DIR: /work
+      AGENT_STATE_DIR: /state
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./agents:/opt/agents:ro
+      - ./agent-work/gemini/work:/work
+      - ./agent-work/gemini/state:/state
+    secrets:
+      - source: gemini_bridge_key
+        target: bridge_key
+        mode: 0400
+      - source: gemini_api_key
+        target: gemini_api_key
+        mode: 0400
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    depends_on: [bridge, workspace]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  bridge-data:
+  workspace-data:
+
+secrets:
+  codex_bridge_key:
+    file: ./secrets/codex-bridge.key
+  gemini_bridge_key:
+    file: ./secrets/gemini-bridge.key
+  gemini_api_key:
+    file: ./secrets/gemini-api.key
